@@ -15,43 +15,29 @@ from elbepack.tests import parametrize_xml_test_files, xml_test_files
 here = pathlib.Path(__file__).parent
 
 
-@pytest.fixture(scope='module')
-def initvm(tmp_path_factory, request):
-    initvm_dir = tmp_path_factory.mktemp('initvm-') / 'initvm'
-    use_initvm = request.config.getoption('--elbe-use-initvm')
+class BuildDriver:
+    @contextlib.contextmanager
+    def build(self, xml_file, build_dir, build_args, base_image):
+        """Context manager yielding the build output directory; cleans up on exit."""
+        raise NotImplementedError
 
-    if use_initvm in {'libvirt', 'existing'}:
-        qemu_arg = []
-    elif use_initvm == 'qemu':
-        qemu_arg = ['--qemu']
-    else:
-        raise ValueError(use_initvm)
+    def submit(
+        self, xml_file, build_dir, *,
+        build_sdk=False, skip_cdrom=False, base_image=None,
+    ):
+        build_args = []
+        if build_sdk:
+            build_args.append('--build-sdk')
+        if skip_cdrom:
+            build_args += ['--skip-build-bin', '--skip-build-sources']
 
-    def initvm_func(subcmd, *args):
-        run_elbe_subcommand(['initvm', subcmd, '--directory', initvm_dir, *qemu_arg, *args])
+        return self._build_and_check(xml_file, build_dir, build_args, base_image)
 
-    def destroy_initvm():
-        with contextlib.suppress(Exception):
-            initvm_func('stop')
-        with contextlib.suppress(Exception):
-            initvm_func('destroy')
+    def rebuild(self, iso_path, build_dir):
+        return self._build_and_check(iso_path, build_dir, ['--skip-build-sources'])
 
-    if use_initvm == 'existing':
-        yield initvm_func
-        return
-
-    try:
-        initvm_func('create', '--fail-on-warning')
-    except Exception as e:
-        # If the fixture setup fails, pytest will try to create the fixture for
-        # each test. This is very slow and unlikely to work, so remember the failure.
-        destroy_initvm()
-        request.raiseerror(f'initvm setup failed: {e!r}')
-    else:
-        try:
-            yield initvm_func
-        finally:
-            destroy_initvm()
+    def _build_and_check(self, xml_file, build_dir, build_args, base_image=None):
+        return self.build(xml_file, build_dir, build_args, base_image)
 
 
 @contextlib.contextmanager
@@ -63,27 +49,79 @@ def _deleting_project(uuid):
             run_elbe_subcommand(['control', 'del_project', uuid])
 
 
+class _InitvmDriver(BuildDriver):
+    def __init__(self, directory, qemu_arg):
+        self._directory = directory
+        self._qemu_arg = qemu_arg
+
+    def command(self, subcmd, *args):
+        run_elbe_subcommand(
+            ['initvm', subcmd, '--directory', self._directory, *self._qemu_arg, *args])
+
+    def destroy(self):
+        with contextlib.suppress(Exception):
+            self.command('stop')
+        with contextlib.suppress(Exception):
+            self.command('destroy')
+
+    @contextlib.contextmanager
+    def build(self, xml_file, build_dir, build_args, base_image):
+        prj = build_dir / 'uuid.prj'
+
+        args = ['--output', build_dir, '--keep-files', '--writeproject', prj, *build_args]
+        if base_image:
+            args += ['--base-image', base_image]
+
+        self.command('submit', xml_file, *args)
+
+        uuid = prj.read_text()
+
+        with _deleting_project(uuid):
+            with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                run_elbe_subcommand(['control', 'list_projects'])
+
+            if uuid not in stdout.getvalue():
+                raise RuntimeError('Project was not created')
+
+            yield build_dir
+
+
+@pytest.fixture(scope='module')
+def build_driver(tmp_path_factory, request):
+    initvm_dir = tmp_path_factory.mktemp('initvm-') / 'initvm'
+    use_initvm = request.config.getoption('--elbe-use-initvm')
+
+    if use_initvm in {'libvirt', 'existing'}:
+        qemu_arg = []
+    elif use_initvm == 'qemu':
+        qemu_arg = ['--qemu']
+    else:
+        raise ValueError(use_initvm)
+
+    vm = _InitvmDriver(initvm_dir, qemu_arg)
+
+    if use_initvm == 'existing':
+        yield vm
+        return
+
+    try:
+        vm.command('create', '--fail-on-warning')
+    except Exception as e:
+        # If the fixture setup fails, pytest will try to create the fixture for
+        # each test. This is very slow and unlikely to work, so remember the failure.
+        vm.destroy()
+        request.raiseerror(f'initvm setup failed: {e!r}')
+    else:
+        try:
+            yield vm
+        finally:
+            vm.destroy()
+
+
 @pytest.fixture(scope='module', params=xml_test_files('simple'), ids=lambda f: f.name)
-def simple_build(request, initvm, tmp_path_factory):
-    build_dir = tmp_path_factory.mktemp('build_dir')
-    prj = build_dir / 'uuid.prj'
-
-    initvm(
-        'submit', request.param,
-        '--output', build_dir,
-        '--keep-files', '--build-sdk',
-        '--writeproject', prj,
-    )
-
-    uuid = prj.read_text()
-
-    with _deleting_project(uuid):
-        with contextlib.redirect_stdout(io.StringIO()) as stdout:
-            run_elbe_subcommand(['control', 'list_projects'])
-
-        if uuid not in stdout.getvalue():
-            raise RuntimeError('Project was not created')
-
+def simple_build(request, tmp_path_factory, build_driver):
+    workdir = tmp_path_factory.mktemp('build_dir')
+    with build_driver.submit(request.param, workdir, build_sdk=True) as build_dir:
         yield build_dir
 
 
@@ -94,14 +132,10 @@ def test_simple_build(simple_build, check_build):
 
 
 @pytest.mark.slow
-def test_rebuild(initvm, simple_build, tmp_path_factory):
+def test_rebuild(build_driver, simple_build, tmp_path_factory):
     build_dir = tmp_path_factory.mktemp('build_dir')
-
-    initvm(
-        'submit', '--skip-build-source',
-        '--output', build_dir,
-        simple_build / 'bin-cdrom.iso',
-    )
+    with build_driver.rebuild(simple_build / 'bin-cdrom.iso', build_dir):
+        pass
 
 
 @pytest.mark.slow
@@ -118,7 +152,7 @@ def _prjrepo_list_packages(uuid):
 
 @pytest.mark.slow
 @parametrize_xml_test_files('xml', 'pbuilder')
-def test_pbuilder_build(initvm, xml, tmp_path):
+def test_pbuilder_build(build_driver, xml, tmp_path):
     build_dir = tmp_path
     prj = build_dir / 'uuid.prj'
 
@@ -159,7 +193,7 @@ def test_pbuilder_build(initvm, xml, tmp_path):
 
 
 @pytest.mark.slow
-def test_base_extended_build(simple_build, initvm, tmp_path):
+def test_base_extended_build(simple_build, build_driver, tmp_path):
     tests_dir = pathlib.Path('tests') / 'base-extended' / 'simple-validation'
     extended_xml_path = tests_dir / 'image-extended.xml'
     base_build_image = simple_build / 'base-rootfs.tgz'
@@ -168,6 +202,9 @@ def test_base_extended_build(simple_build, initvm, tmp_path):
     if not base_build_image.exists():
         pytest.skip('No base image tarball was produced')
 
-    initvm('submit', '--output', extended_build, '--skip-build-bin', '--skip-build-sources',
-           '--base-image', base_build_image, extended_xml_path)
-    run_elbe_subcommand(['check-build', 'img', extended_build])
+    extended_build.mkdir()
+    with build_driver.submit(
+        extended_xml_path.absolute(), extended_build,
+        skip_cdrom=True, base_image=base_build_image,
+    ) as build_dir:
+        run_elbe_subcommand(['check-build', 'img', build_dir])
