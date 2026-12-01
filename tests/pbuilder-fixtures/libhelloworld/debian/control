@@ -1,0 +1,20 @@
+Source: libhelloworld
+Section: libs
+Priority: optional
+Maintainer: Linutronix GmbH <elbe-users@linutronix.de>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: libhelloworld1
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: hello world library for testing ELBE
+ Minimal shared library used by the ELBE test suite.
+
+Package: libhelloworld-dev
+Section: libdevel
+Architecture: any
+Depends: libhelloworld1 (= ${binary:Version}), ${misc:Depends}
+Description: hello world library for testing ELBE (development files)
+ Header and pkg-config file of the library used by the ELBE test suite.
