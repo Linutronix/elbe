@@ -6,7 +6,6 @@ import contextlib
 import functools
 import io
 import pathlib
-import subprocess
 
 import pytest
 
@@ -134,28 +133,28 @@ def test_pbuilder_build(initvm, xml, tmp_path, request):
 
     assert _prjrepo_list_packages(uuid) == ''
 
-    for package in ['libgpio', 'gpiotest']:
-        subprocess.run(['git', 'clone', f'https://github.com/Linutronix/{package}.git'],
-                       check=True, cwd=build_dir)
+    for package in ['libhelloworld', 'helloworld']:
         run_elbe_subcommand(['pbuilder', 'build', '--project', uuid,
-                             '--source', build_dir.joinpath(package),
+                             '--source', xml.parent / 'pbuilder-fixtures' / package,
                              '--output', build_dir.joinpath('out')])
 
     assert _prjrepo_list_packages(uuid) == (
-        'gpiotest_1.0_amd64.deb\n'
-        'libgpio-dev_3.0.1_amd64.deb\n'
-        'libgpio3-dbgsym_3.0.1_amd64.deb\n'
-        'libgpio3_3.0.1_amd64.deb\n'
+        'helloworld-dbgsym_1.0_amd64.deb\n'
+        'helloworld_1.0_amd64.deb\n'
+        'libhelloworld-dev_1.0_amd64.deb\n'
+        'libhelloworld1-dbgsym_1.0_amd64.deb\n'
+        'libhelloworld1_1.0_amd64.deb\n'
     )
 
     run_elbe_subcommand(['prjrepo', 'upload_pkg', uuid, here / 'equivs-dummy_1.0_all.deb'])
 
     assert _prjrepo_list_packages(uuid) == (
         'equivs-dummy_1.0_all.deb\n'
-        'gpiotest_1.0_amd64.deb\n'
-        'libgpio-dev_3.0.1_amd64.deb\n'
-        'libgpio3-dbgsym_3.0.1_amd64.deb\n'
-        'libgpio3_3.0.1_amd64.deb\n'
+        'helloworld-dbgsym_1.0_amd64.deb\n'
+        'helloworld_1.0_amd64.deb\n'
+        'libhelloworld-dev_1.0_amd64.deb\n'
+        'libhelloworld1-dbgsym_1.0_amd64.deb\n'
+        'libhelloworld1_1.0_amd64.deb\n'
     )
 
 
