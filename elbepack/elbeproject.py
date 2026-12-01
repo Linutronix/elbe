@@ -466,7 +466,7 @@ class ElbeProject:
             logging.info('Retrieve pbuild sources from archive')
             with archive_tmpfile(p.text('.')) as archive_file:
                 with tarfile.open(archive_file.name) as archive:
-                    archive.extractall(path=src_path)
+                    archive.extractall(path=src_path, filter='data')
         else:
             logging.info('Unknown pbuild source: %s', p.tag)
 
