@@ -1,0 +1,13 @@
+Source: helloworld
+Section: misc
+Priority: optional
+Maintainer: Linutronix GmbH <elbe-users@linutronix.de>
+Build-Depends: debhelper-compat (= 13), libhelloworld-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: helloworld
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: hello world application for testing ELBE
+ Minimal program linking against the hello world library of the ELBE test suite.
