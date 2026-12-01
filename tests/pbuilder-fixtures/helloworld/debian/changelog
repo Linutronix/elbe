@@ -1,0 +1,5 @@
+helloworld (1.0) unstable; urgency=medium
+
+  * Hello world application for testing ELBE.
+
+ -- Florian Kauer <florian.kauer@linutronix.de>  Tue, 01 Dec 2026 11:40:53 +0100
