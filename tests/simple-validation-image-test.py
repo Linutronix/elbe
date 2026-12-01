@@ -135,7 +135,7 @@ def test_elbe_report_txt(build_dir):
         Local
         ~~~~~
 
-        |libgpio3|3.0.1| trixie main
+        |libhelloworld1|1.0| trixie main
 
         Debian
         ~~~~~~
@@ -150,7 +150,7 @@ def test_elbe_report_txt(build_dir):
 
 
 
-        |libgpio3|3.0.1|  now
+        |libhelloworld1|1.0|  now
 
         Debian
         ~~~~~~
@@ -349,7 +349,7 @@ def _test_rootfs(build_dir, root, image_config):
     assert str(getty_service.readlink()) == '/lib/systemd/system/serial-getty@.service'
 
     assert root.joinpath('usr', 'bin', 'unzip').is_file()
-    assert root.joinpath('usr', 'lib', 'x86_64-linux-gnu', 'libgpio-3.0.1.so.3.0.0').is_file()
+    assert root.joinpath('usr', 'lib', 'x86_64-linux-gnu', 'libhelloworld.so.1.0').is_file()
     if image_config.name == 'simple-validation-extended-image':
         assert root.joinpath('usr', 'bin', 'wget').is_file()
 
@@ -409,9 +409,9 @@ def _test_sdk_host_sysroot(sysroot):
 
 def _test_sdk_target_sysroot(sysroot):
     assert sysroot.joinpath('usr', 'include', 'syscall.h').is_file()
-    assert sysroot.joinpath('usr', 'include', 'gpio.h').is_file()
-    assert sysroot.joinpath('usr', 'lib', 'x86_64-linux-gnu', 'pkgconfig', 'libgpio.pc').is_file()
-    assert sysroot.joinpath('usr', 'lib', 'x86_64-linux-gnu', 'libgpio.so').is_symlink()
+    assert sysroot.joinpath('usr', 'include', 'helloworld.h').is_file()
+    libdir = sysroot.joinpath('usr', 'lib', 'x86_64-linux-gnu')
+    assert libdir.joinpath('libhelloworld.so').is_symlink()
     assert sysroot.joinpath('usr', 'share', 'doc', 'libc6-dev', 'copyright').is_file()
 
 

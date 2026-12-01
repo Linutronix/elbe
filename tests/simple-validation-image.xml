@@ -82,12 +82,12 @@ SPDX-FileCopyrightText: Linutronix GmbH
 		</fstab>
 
 		<pbuilder>
-			<git>https://github.com/Linutronix/libgpio.git</git>
+			<archivedir>pbuilder-fixtures/libhelloworld</archivedir>
 		</pbuilder>
 
 		<pkg-list>
 			<pkg>unzip</pkg>
-			<pkg>libgpio3</pkg>
+			<pkg>libhelloworld1</pkg>
 			<pkg>linux-image-amd64</pkg>
 			<pkg>grub-pc</pkg>
 		</pkg-list>
