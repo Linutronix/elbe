@@ -54,9 +54,13 @@ def initvm(tmp_path_factory, request):
             destroy_initvm()
 
 
-def _delete_project(uuid):
-    with contextlib.suppress(Exception):
-        run_elbe_subcommand(['control', 'del_project', uuid])
+@contextlib.contextmanager
+def _deleting_project(uuid):
+    try:
+        yield
+    finally:
+        with contextlib.suppress(Exception):
+            run_elbe_subcommand(['control', 'del_project', uuid])
 
 
 @pytest.fixture(scope='module', params=xml_test_files('simple'), ids=lambda f: f.name)
@@ -73,15 +77,14 @@ def simple_build(request, initvm, tmp_path_factory):
 
     uuid = prj.read_text()
 
-    with contextlib.redirect_stdout(io.StringIO()) as stdout:
-        run_elbe_subcommand(['control', 'list_projects'])
+    with _deleting_project(uuid):
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            run_elbe_subcommand(['control', 'list_projects'])
 
-    if uuid not in stdout.getvalue():
-        raise RuntimeError('Project was not created')
+        if uuid not in stdout.getvalue():
+            raise RuntimeError('Project was not created')
 
-    yield build_dir
-
-    _delete_project(uuid)
+        yield build_dir
 
 
 @pytest.mark.slow
@@ -115,44 +118,44 @@ def _prjrepo_list_packages(uuid):
 
 @pytest.mark.slow
 @parametrize_xml_test_files('xml', 'pbuilder')
-def test_pbuilder_build(initvm, xml, tmp_path, request):
+def test_pbuilder_build(initvm, xml, tmp_path):
     build_dir = tmp_path
     prj = build_dir / 'uuid.prj'
 
     run_elbe_subcommand(['pbuilder', 'create', '--xmlfile', xml, '--writeproject', prj])
 
     uuid = prj.read_text()
-    request.addfinalizer(lambda: _delete_project(uuid))
 
-    # Not necessary, to test the command.
-    run_elbe_subcommand(['pbuilder', 'update', '--project', uuid])
-    run_elbe_subcommand(['control', 'wait_busy', uuid])
+    with _deleting_project(uuid):
+        # Not necessary, to test the command.
+        run_elbe_subcommand(['pbuilder', 'update', '--project', uuid])
+        run_elbe_subcommand(['control', 'wait_busy', uuid])
 
-    assert _prjrepo_list_packages(uuid) == ''
+        assert _prjrepo_list_packages(uuid) == ''
 
-    for package in ['libhelloworld', 'helloworld']:
-        run_elbe_subcommand(['pbuilder', 'build', '--project', uuid,
-                             '--source', xml.parent / 'pbuilder-fixtures' / package,
-                             '--output', build_dir.joinpath('out')])
+        for package in ['libhelloworld', 'helloworld']:
+            run_elbe_subcommand(['pbuilder', 'build', '--project', uuid,
+                                 '--source', xml.parent / 'pbuilder-fixtures' / package,
+                                 '--output', build_dir.joinpath('out')])
 
-    assert _prjrepo_list_packages(uuid) == (
-        'helloworld-dbgsym_1.0_amd64.deb\n'
-        'helloworld_1.0_amd64.deb\n'
-        'libhelloworld-dev_1.0_amd64.deb\n'
-        'libhelloworld1-dbgsym_1.0_amd64.deb\n'
-        'libhelloworld1_1.0_amd64.deb\n'
-    )
+        assert _prjrepo_list_packages(uuid) == (
+            'helloworld-dbgsym_1.0_amd64.deb\n'
+            'helloworld_1.0_amd64.deb\n'
+            'libhelloworld-dev_1.0_amd64.deb\n'
+            'libhelloworld1-dbgsym_1.0_amd64.deb\n'
+            'libhelloworld1_1.0_amd64.deb\n'
+        )
 
-    run_elbe_subcommand(['prjrepo', 'upload_pkg', uuid, here / 'equivs-dummy_1.0_all.deb'])
+        run_elbe_subcommand(['prjrepo', 'upload_pkg', uuid, here / 'equivs-dummy_1.0_all.deb'])
 
-    assert _prjrepo_list_packages(uuid) == (
-        'equivs-dummy_1.0_all.deb\n'
-        'helloworld-dbgsym_1.0_amd64.deb\n'
-        'helloworld_1.0_amd64.deb\n'
-        'libhelloworld-dev_1.0_amd64.deb\n'
-        'libhelloworld1-dbgsym_1.0_amd64.deb\n'
-        'libhelloworld1_1.0_amd64.deb\n'
-    )
+        assert _prjrepo_list_packages(uuid) == (
+            'equivs-dummy_1.0_all.deb\n'
+            'helloworld-dbgsym_1.0_amd64.deb\n'
+            'helloworld_1.0_amd64.deb\n'
+            'libhelloworld-dev_1.0_amd64.deb\n'
+            'libhelloworld1-dbgsym_1.0_amd64.deb\n'
+            'libhelloworld1_1.0_amd64.deb\n'
+        )
 
 
 @pytest.mark.slow
