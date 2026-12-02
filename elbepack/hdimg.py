@@ -366,10 +366,9 @@ def create_binary(disk, part, ppart, target):
 def create_logical_partitions(disk,
                               extended,
                               epart,
-                              fslabel,
-                              target,
-                              grub):
+                              fslabel):
 
+    logical_parts = []
     current_sector = epart.geometry.start
     size_in_sectors = current_sector + epart.geometry.length
 
@@ -385,12 +384,10 @@ def create_logical_partitions(disk,
             fslabel,
             size_in_sectors,
             current_sector)
-        if logical.has('binary'):
-            create_binary(disk, logical, lpart, target)
-        elif logical.has('label') and logical.text('label') in fslabel:
-            create_label(disk, logical, lpart, fslabel, target, grub)
-
+        logical_parts.append((logical, lpart))
         current_sector += lpart.getLength()
+
+    return logical_parts
 
 
 def do_image_hd(hd, fslabel, target, grub_version, grub_fw_type):
@@ -421,6 +418,8 @@ def do_image_hd(hd, fslabel, target, grub_version, grub_fw_type):
     current_sector = size_to_int(hd.text('first_partition_sector',
                                          default='2048'))
 
+    partitions = []
+
     for part in hd:
 
         if part.tag == 'partition':
@@ -431,10 +430,7 @@ def do_image_hd(hd, fslabel, target, grub_version, grub_fw_type):
                 fslabel,
                 size_in_sectors,
                 current_sector)
-            if part.has('binary'):
-                create_binary(disk, part, ppart, target)
-            elif part.text('label') in fslabel:
-                create_label(disk, part, ppart, fslabel, target, grub)
+            partitions.append((part, ppart))
         elif part.tag == 'extended':
             ppart = create_partition(
                 disk,
@@ -443,14 +439,20 @@ def do_image_hd(hd, fslabel, target, grub_version, grub_fw_type):
                 fslabel,
                 size_in_sectors,
                 current_sector)
-            create_logical_partitions(disk, part, ppart,
-                                      fslabel, target, grub)
+            partitions.extend(
+                create_logical_partitions(disk, part, ppart, fslabel))
         else:
             continue
 
         current_sector += ppart.getLength()
 
     disk.commit()
+
+    for part, ppart in partitions:
+        if part.has('binary'):
+            create_binary(disk, part, ppart, target)
+        elif part.has('label') and part.text('label') in fslabel:
+            create_label(disk, part, ppart, fslabel, target, grub)
 
     if hd.has('grub-install') and grub_version:
         grub.install(target, shlex.split(hd.text('grub-install')))
