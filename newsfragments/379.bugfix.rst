@@ -1,0 +1,1 @@
+Fix zeroing of sectors 2–18 in ``msdoshd`` images when ``<first_partition_sector>`` is set below 19.
