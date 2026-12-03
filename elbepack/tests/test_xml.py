@@ -3,7 +3,6 @@
 # SPDX-FileCopyrightText: 2020 Linutronix GmbH
 
 import contextlib
-import functools
 import io
 import pathlib
 
@@ -46,10 +45,8 @@ def initvm(tmp_path_factory, request):
     except Exception as e:
         # If the fixture setup fails, pytest will try to create the fixture for
         # each test. This is very slow and unlikely to work, so remember the failure.
-        def error_func(*args, _initvm_exception, **kwargs):
-            raise RuntimeError('initvm setup failed') from _initvm_exception
         destroy_initvm()
-        yield functools.partial(error_func, _initvm_exception=e)
+        request.raiseerror(f'initvm setup failed: {e!r}')
     else:
         try:
             yield initvm_func
