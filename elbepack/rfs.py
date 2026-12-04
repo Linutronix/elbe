@@ -109,6 +109,9 @@ class BuildEnv:
             0o755,
             '#!/bin/sh\nexit 101\n')
         self.debootstrap(self.arch)
+        # Lock the root account explicitly first.
+        # A password from the XML is applied in seed_etc()
+        chroot(self.rfs, ['chpasswd', '--encrypted'], input=b'root:!')
         self.fresh_debootstrap = True
         self.need_dumpdebootstrap = True
 
@@ -366,9 +369,8 @@ class BuildEnv:
     def seed_etc(self):
         if self.xml.has('target/passwd_hashed'):
             passwd = self.xml.text('target/passwd_hashed')
-        else:
-            passwd = '!'
-        chroot(self.rfs, ['chpasswd', '--encrypted'], input=b'root:' + passwd.encode('ascii'))
+            chroot(self.rfs, ['chpasswd', '--encrypted'],
+                   input=b'root:' + passwd.encode('ascii'))
 
         hostname = self.xml.text('target/hostname')
         fqdn = hostname
