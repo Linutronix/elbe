@@ -350,13 +350,20 @@ class BuildEnv:
                     self.add_key(unarmor_openpgp_keyring(key), f'elbe-xml-raw-key{i}.gpg')
 
     def initialize_dirs(self, build_sources=False):
-        mirror = self.xml.create_apt_sources_list(build_sources=build_sources,
-                                                  hostsysroot=self.hostsysroot)
+        if self.xml.has('project/mirror'):
+            mirror = self.xml.create_apt_sources_list(build_sources=build_sources,
+                                                      hostsysroot=self.hostsysroot)
 
-        if self.rfs.lexists('etc/apt/sources.list'):
-            self.rfs.remove('etc/apt/sources.list')
+            if self.rfs.lexists('etc/apt/sources.list'):
+                self.rfs.remove('etc/apt/sources.list')
 
-        self.rfs.write_file('etc/apt/sources.list', 0o644, mirror)
+            self.rfs.write_file('etc/apt/sources.list', 0o644, mirror)
+        elif not self.fresh_debootstrap and self.rfs.lexists('etc/apt/sources.list'):
+            # keep existing /etc/apt/sources.list
+            pass
+        else:
+            raise Exception('XML specifies no mirror, and no sources.list from a reused '
+                            'base system exists in the rootfs')
 
         preseed = get_preseed(self.xml)
         preseed_txt = preseed_to_text(preseed)
@@ -372,17 +379,8 @@ class BuildEnv:
             chroot(self.rfs, ['chpasswd', '--encrypted'],
                    input=b'root:' + passwd.encode('ascii'))
 
-        hostname = self.xml.text('target/hostname')
-        fqdn = hostname
-        if self.xml.has('target/domain'):
-            fqdn = (f"{hostname}.{self.xml.text('target/domain')}")
-
-        self.rfs.append_file('/etc/hosts',
-                             '\n127.0.0.1 localhost'
-                             f'\n127.0.1.1 {fqdn} {hostname} elbe-daemon\n')
-
-        self.rfs.write_file('/etc/hostname', 0o644, hostname)
-        self.rfs.write_file('/etc/mailname', 0o644, fqdn)
+        if self.xml.has('target/hostname') or self.xml.has('target/domain'):
+            self._seed_hostname()
 
         if self.xml.has('target/console'):
             serial_con, serial_baud = self.xml.text(
@@ -403,3 +401,48 @@ class BuildEnv:
             else:
                 logging.error('parsing console tag failed, needs to be of '
                               "'/dev/ttyS0,115200' format.")
+
+    def _get_old_hostname(self):
+        try:
+            return self.rfs.read_file('etc/hostname').strip()
+        except FileNotFoundError:
+            return None
+
+    def _get_old_domain(self, hostname):
+        try:
+            mailname = self.rfs.read_file('etc/mailname').strip()
+        except FileNotFoundError:
+            return None
+        prefix = hostname + '.'
+        if mailname.startswith(prefix):
+            return mailname[len(prefix):]
+        return None
+
+    def _seed_hostname(self):
+        old_hostname = self._get_old_hostname()
+
+        domain_only = not self.xml.has('target/hostname')
+
+        if domain_only and not old_hostname:
+            raise Exception('XML specifies a domain but no hostname, and no hostname '
+                            'from an earlier layer exists in the rootfs')
+
+        hostname = old_hostname if domain_only else self.xml.text('target/hostname')
+
+        if self.xml.has('target/domain'):
+            domain = self.xml.text('target/domain')
+        elif old_hostname:
+            domain = self._get_old_domain(old_hostname)
+        else:
+            domain = None
+
+        fqdn = hostname
+        if domain:
+            fqdn = f'{hostname}.{domain}'
+
+        self.rfs.append_file('/etc/hosts',
+                             '\n127.0.0.1 localhost'
+                             f'\n127.0.1.1 {fqdn} {hostname} elbe-daemon\n')
+
+        self.rfs.write_file('/etc/hostname', 0o644, hostname)
+        self.rfs.write_file('/etc/mailname', 0o644, fqdn)
